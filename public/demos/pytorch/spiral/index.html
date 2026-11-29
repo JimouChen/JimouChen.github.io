@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>三分类网络训练 · 逐帧演示</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #656d76; --border: #d0d7de;
+    --accent: #d97706; --accent-bg: #fff1d6; --bg: #ffffff; --panel: #f6f8fa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: var(--fg); background: var(--bg); line-height: 1.6;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+  .viewer {
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    background: #fff; box-shadow: 0 1px 3px rgba(31,35,40,.06);
+  }
+  .stage { position: relative; cursor: pointer; user-select: none; background: #fff; }
+  .stage img { display: block; width: 100%; height: auto; }
+  .stage .hint {
+    position: absolute; right: 12px; bottom: 10px; font-size: 12px; color: var(--muted);
+    background: rgba(255,255,255,.85); padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); pointer-events: none;
+  }
+  .bar {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 16px; border-top: 1px solid var(--border); background: var(--panel);
+  }
+  .bar button {
+    font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 6px;
+    border: 1px solid var(--border); background: #fff; cursor: pointer;
+  }
+  .bar button:hover { border-color: #b6bec7; }
+  .bar button.primary { background: #1f2328; color: #fff; border-color: #1f2328; }
+  .bar button:disabled { opacity: .45; cursor: default; }
+  .counter { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--muted); min-width: 72px; }
+  input[type=range] { flex: 1 1 160px; accent-color: #1f2328; }
+  .nav {
+    display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 16px;
+    border-top: 1px solid var(--border); background: #fff;
+  }
+  .nav button { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: #fff; cursor: pointer; color: var(--muted); }
+  .nav button.active { background: var(--accent-bg); border-color: var(--accent); color: #b35c00; font-weight: 600; }
+  .nav .sep { align-self: center; width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+  .explain {
+    margin-top: 16px; padding: 14px 18px; border-left: 4px solid var(--accent);
+    background: var(--panel); border-radius: 0 8px 8px 0; min-height: 72px;
+  }
+  .explain .tag { display: inline-block; font-size: 12px; color: #b35c00; font-weight: 600; margin-bottom: 4px; }
+  .explain p { margin: 0; font-size: 15px; }
+  .explain code { background: #eaeef2; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  .legend { font-size: 13px; color: var(--muted); }
+  .legend h2 { font-size: 14px; color: var(--fg); margin: 0 0 6px; }
+  .legend ul { margin: 0; padding-left: 18px; }
+  .legend code { background: #eaeef2; padding: 1px 5px; border-radius: 4px; font-size: 12px; color: var(--fg); }
+  .curve { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: #fff; }
+  .curve h2 { font-size: 14px; margin: 0 0 6px; }
+  .curve svg { display: block; width: 100%; height: auto; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e6edf3; --muted: #8d96a0; --border: #30363d; --bg: #0d1117; --panel: #161b22; }
+    .bar button.primary { background: #e6edf3; color: #0d1117; border-color: #e6edf3; }
+    .stage, .viewer, .nav, .curve { background: var(--bg); }
+    .explain code, .legend code { background: #21262d; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>三分类网络训练 · 逐帧演示</h1>
+  <p class="sub">点击画面或按 <kbd>→</kbd> 下一帧，<kbd>←</kbd> 上一帧，空格键自动播放/暂停。网络结构 2 → 64 → 64 → 3，数据是三股螺旋，<code>batch_size=32</code>。</p>
+
+  <div class="viewer">
+    <div class="stage" id="stage" title="点击：下一帧">
+      <img id="frame" src="07-spiral-frames/frame_001.png" alt="训练过程帧">
+      <span class="hint">点击 → 下一帧</span>
+    </div>
+
+    <div class="bar">
+      <button id="prev">← 上一帧</button>
+      <button id="next" class="primary">下一帧 →</button>
+      <button id="play">▶ 自动播放</button>
+      <span class="counter" id="counter">1 / 24</span>
+      <input type="range" id="slider" min="1" max="24" value="1">
+    </div>
+
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="explain" id="explain"></div>
+
+  <div class="grid">
+    <div class="curve">
+      <h2>loss 与准确率随 epoch 的变化</h2>
+      <svg id="curve" viewBox="0 0 520 220" role="img" aria-label="训练曲线"></svg>
+    </div>
+    <div class="legend">
+      <h2>画面怎么看</h2>
+      <ul>
+        <li><b>左边 · 网络结构</b>：2 个输入神经元（x, y 坐标）→ 两个 64 神经元的隐藏层 → 3 个输出（猫 / 狗 / 鸟）。隐藏层画成 8×8 的小格，颜色深浅是该神经元的激活值，浅色格子是 ReLU 砍成 0 的。</li>
+        <li><b>中间 · 输入平面</b>：每个点是一个样本，颜色是真实类别；背景色块是模型当前的「决策边界」（这一块区域会被判成哪一类）。黑边大点是当前 batch，红框是答错的样本。</li>
+        <li><b>右边 · 输出层</b>：当前 batch 前 8 个样本的 logits、softmax 后的概率条，以及「预测 / 标签」。绿色是答对，红色是答错。</li>
+        <li><b>下方</b>：每个 batch 内的 5 步，橙色高亮是当前走到哪一步。</li>
+      </ul>
+    </div>
+  </div>
+</main>
+
+<script>
+(function () {
+  // 帧索引与生成脚本 meta.json 一一对应
+  const CHAPTERS = [
+    { label: "训练开始", frames: [1] },
+    { label: "batch 1 · ① 前向", frames: [2] },
+    { label: "② 算 loss", frames: [3] },
+    { label: "③ 清零梯度", frames: [4] },
+    { label: "④ 反向传播", frames: [5] },
+    { label: "⑤ 更新参数", frames: [6] },
+    { label: "batch 2 ~ 10", frames: [7, 8, 9, 10, 11, 12, 13, 14, 15] },
+    { label: "epoch 1 结束", frames: [16] },
+    { label: "epoch 3", frames: [17] },
+    { label: "5", frames: [18] },
+    { label: "10", frames: [19] },
+    { label: "20", frames: [20] },
+    { label: "30", frames: [21] },
+    { label: "50", frames: [22] },
+    { label: "100", frames: [23] },
+    { label: "200", frames: [24] },
+  ];
+  const BATCH_REST = { 7: 2, 8: 3, 9: 4, 10: 5, 11: 6, 12: 7, 13: 8, 14: 9, 15: 10 };
+  const KEY_EPOCH = { 17: 3, 18: 5, 19: 10, 20: 20, 21: 30, 22: 50, 23: 100, 24: 200 };
+
+  // 每帧说明，由 meta.json 生成（训练时记录的真实数值）
+  const TEXT = {
+    1: "训练开始。网络是随机初始化的：中间的决策边界几乎是几块直线区域，参数还一次都没更新过。接下来进入 epoch 1：DataLoader 先打乱 300 个样本，切成 10 个 batch（9 个 32 个 + 1 个 12 个）。",
+    2: "① 前向传播：32 个样本的 (x, y) 坐标进入输入层，依次经过两个隐藏层，输出 32 × 3 个 logits。此时参数还没动。看左边：隐藏层的 64 个小格是神经元的激活值，ReLU 让一部分格子是空的。看右边：每个样本三个分数，最大的那个就是预测类别。",
+    3: "② 算 loss：对每个样本取 softmax、拿出正确类别的概率、取 -ln，再对 32 个样本求平均。右边「预测/标签」一列里红色的就是答错的，中间平面上的红框也是答错的样本。",
+    4: "③ 清零梯度：梯度默认是累加的，不清会和上一批的混在一起。右下角「梯度 W3[0,0]」变成 None（第一批之前本来就没有梯度，所以看起来没变化）。",
+    5: "④ 反向传播：从 loss 出发，按「输出层 → 隐藏层 2 → 隐藏层 1」的顺序往回，逐层算出每个参数的梯度（左边高亮的是起点输出层）。「梯度 W3[0,0]」从 None 变成具体数值。注意参数这时还没变，决策边界和上一帧一样。",
+    6: "⑤ 更新参数：optimizer.step() 用刚算出的梯度更新全部参数。看中间的决策边界变了形状，右边同一个 batch 答对的从 13 个变成了 18 个。一次更新到此结束，接下来取下一个 batch，重复这 5 步。",
+    16: "epoch 1 结束：10 个 batch 全部处理完，参数更新了 10 次。整个 epoch 的平均 loss = 1.1073，训练集准确率 = 0.3567。决策边界已经开始弯曲，但大部分样本还分错。",
+  };
+
+  // 训练曲线数据（真实训练结果）
+  const CURVE = [
+    [1, 1.1073, 0.3567], [2, 1.0503, 0.3467], [3, 1.0001, 0.4467], [5, 0.9043, 0.4667],
+    [10, 0.5669, 0.7700], [20, 0.1849, 0.9567], [30, 0.1060, 0.9800], [50, 0.0377, 0.9967],
+    [100, 0.0212, 0.9967], [200, 0.0122, 0.9933],
+  ];
+
+  const TOTAL = 24;
+  const img = document.getElementById("frame");
+  const counter = document.getElementById("counter");
+  const slider = document.getElementById("slider");
+  const prevBtn = document.getElementById("prev");
+  const nextBtn = document.getElementById("next");
+  const playBtn = document.getElementById("play");
+  const explain = document.getElementById("explain");
+  const nav = document.getElementById("nav");
+  let cur = 1;
+  let timer = null;
+
+  // 预加载全部帧，切换时不闪
+  const cache = [];
+  for (let i = 1; i <= TOTAL; i++) {
+    const im = new Image();
+    im.src = `07-spiral-frames/frame_${String(i).padStart(3, "0")}.png`;
+    cache.push(im);
+  }
+
+  function chapterOf(f) {
+    for (const c of CHAPTERS) if (c.frames.includes(f)) return c;
+    return null;
+  }
+
+  function describe(f) {
+    const c = chapterOf(f);
+    if (!c) return "";
+    let tag = "", text = "";
+    if (BATCH_REST[f]) {
+      tag = `epoch 1 / 200 · batch ${BATCH_REST[f]} / 10`;
+      text = `同样的 5 步又走了一遍，参数再更新一次。看中间的决策边界一点点弯曲，试图把三股螺旋分开。`;
+    } else if (KEY_EPOCH[f]) {
+      const e = KEY_EPOCH[f];
+      const row = CURVE.find((r) => r[0] === e);
+      tag = `epoch ${e} / 200`;
+      text = `平均 loss = ${row[1].toFixed(4)}，训练集准确率 = ${row[2].toFixed(4)}，参数累计更新了 ${e * 10} 次。` +
+             (row[2] >= 0.99 ? "三股螺旋已经基本被分开。" : "决策边界越来越贴合三股螺旋。");
+    } else {
+      const t = TEXT[f];
+      if (t) {
+        const tags = { 1: "训练开始", 2: "epoch 1 / 200 · batch 1 / 10 · 第 ① 步", 3: "epoch 1 / 200 · batch 1 / 10 · 第 ② 步",
+                       4: "epoch 1 / 200 · batch 1 / 10 · 第 ③ 步", 5: "epoch 1 / 200 · batch 1 / 10 · 第 ④ 步",
+                       6: "epoch 1 / 200 · batch 1 / 10 · 第 ⑤ 步", 16: "epoch 1 / 200 · 结束" };
+        tag = tags[f]; text = t;
+      }
+    }
+    return `<span class="tag">${tag}</span><p>${text}</p>`;
+  }
+
+  // ---- 训练曲线 ----
+  const svg = document.getElementById("curve");
+  const W = 520, H = 220, L = 46, R = 52, T = 12, B = 30;
+  const PX = (e) => L + (Math.log10(e) / Math.log10(200)) * (W - L - R);
+  const PY = (v) => T + (1 - v) * (H - T - B);
+  function drawCurve(curEpoch) {
+    const lossPath = CURVE.map((r, i) => `${i ? "L" : "M"}${PX(r[0]).toFixed(1)},${PY(r[1]).toFixed(1)}`).join(" ");
+    const accPath = CURVE.map((r, i) => `${i ? "L" : "M"}${PX(r[0]).toFixed(1)},${PY(r[2]).toFixed(1)}`).join(" ");
+    const ticks = [1, 3, 10, 30, 100, 200];
+    let s = "";
+    for (const v of [0, 0.5, 1]) {
+      s += `<line x1="${L}" y1="${PY(v)}" x2="${W - R}" y2="${PY(v)}" stroke="#d0d7de" stroke-width="1"/>`;
+      s += `<text x="${L - 6}" y="${PY(v) + 4}" font-size="11" text-anchor="end" fill="#656d76">${v}</text>`;
+    }
+    for (const e of ticks) {
+      s += `<text x="${PX(e)}" y="${H - 10}" font-size="11" text-anchor="middle" fill="#656d76">${e}</text>`;
+    }
+    s += `<text x="${(L + W - R) / 2}" y="${H - 0}" font-size="11" text-anchor="middle" fill="#656d76"> </text>`;
+    s += `<text x="${W - R + 6}" y="${PY(0) + 4}" font-size="11" fill="#656d76">0</text>`;
+    s += `<path d="${lossPath}" fill="none" stroke="#d93025" stroke-width="2"/>`;
+    s += `<path d="${accPath}" fill="none" stroke="#2e7d32" stroke-width="2"/>`;
+    for (const r of CURVE) {
+      s += `<circle cx="${PX(r[0])}" cy="${PY(r[1])}" r="3" fill="#d93025"/>`;
+      s += `<circle cx="${PX(r[0])}" cy="${PY(r[2])}" r="3" fill="#2e7d32"/>`;
+    }
+    s += `<rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="none" stroke="#d0d7de"/>`;
+    // 图例
+    s += `<rect x="${W - R + 8}" y="${T + 8}" width="10" height="3" fill="#d93025"/><text x="${W - R + 22}" y="${T + 13}" font-size="11" fill="#1f2328">loss</text>`;
+    s += `<rect x="${W - R + 8}" y="${T + 26}" width="10" height="3" fill="#2e7d32"/><text x="${W - R + 22}" y="${T + 31}" font-size="11" fill="#1f2328">准确率</text>`;
+    // 当前 epoch 的竖线
+    if (curEpoch) {
+      s += `<line x1="${PX(curEpoch)}" y1="${T}" x2="${PX(curEpoch)}" y2="${H - B}" stroke="#d97706" stroke-width="2" stroke-dasharray="4 3"/>`;
+      s += `<text x="${PX(curEpoch)}" y="${T - 2}" font-size="11" text-anchor="middle" fill="#b35c00" font-weight="600">epoch ${curEpoch}</text>`;
+    }
+    svg.innerHTML = s;
+  }
+
+  function epochOf(f) {
+    if (f === 1) return 1;
+    if (KEY_EPOCH[f]) return KEY_EPOCH[f];
+    return 1;   // batch 帧、epoch 1 结束帧都在 epoch 1
+  }
+
+  function render() {
+    img.src = cache[cur - 1].src;
+    counter.textContent = `${cur} / ${TOTAL}`;
+    slider.value = cur;
+    prevBtn.disabled = cur === 1;
+    nextBtn.disabled = cur === TOTAL;
+    explain.innerHTML = describe(cur);
+    nav.querySelectorAll("button").forEach((b, i) => {
+      const c = CHAPTERS[i];
+      b.classList.toggle("active", c.frames.includes(cur));
+    });
+    drawCurve(epochOf(cur));
+    const hash = `#f${cur}`;
+    if (location.hash !== hash) history.replaceState(null, "", hash);
+  }
+
+  function go(n) {
+    cur = Math.max(1, Math.min(TOTAL, n));
+    render();
+  }
+
+  CHAPTERS.forEach((c) => {
+    const b = document.createElement("button");
+    b.textContent = c.label;
+    b.addEventListener("click", () => go(c.frames[0]));
+    nav.appendChild(b);
+    if (c.label === "epoch 1 结束" || c.label === "batch 2 ~ 10") {
+      const sep = document.createElement("span");
+      sep.className = "sep";
+      nav.appendChild(sep);
+    }
+  });
+
+  document.getElementById("stage").addEventListener("click", () => go(cur + 1));
+  prevBtn.addEventListener("click", () => go(cur - 1));
+  nextBtn.addEventListener("click", () => go(cur + 1));
+  slider.addEventListener("input", () => go(Number(slider.value)));
+
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.textContent = "▶ 自动播放";
+  }
+  function start() {
+    if (cur >= TOTAL) go(1);
+    timer = setInterval(() => {
+      if (cur >= TOTAL) { stop(); return; }
+      go(cur + 1);
+    }, 1300);
+    playBtn.textContent = "⏸ 暂停";
+  }
+  playBtn.addEventListener("click", () => (timer ? stop() : start()));
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); go(cur + 1); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); go(cur - 1); }
+    else if (e.key === "Home") { e.preventDefault(); go(1); }
+    else if (e.key === "End") { e.preventDefault(); go(TOTAL); }
+    else if (e.key === " ") { e.preventDefault(); (timer ? stop() : start()); }
+  });
+
+  const m = location.hash.match(/^#f(\d+)$/);
+  go(m ? Number(m[1]) : 1);
+})();
+</script>
+</body>
+</html>
