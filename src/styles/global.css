@@ -286,6 +286,10 @@ img {
   border: 1px solid var(--line);
   border-radius: 1rem;
 }
+/* 可点击放大的图片；链接和按钮内的图片除外 */
+img:not(a img):not(button img):not(dialog img) {
+  cursor: zoom-in;
+}
 .prose-neaya :not(pre) > code {
   border: 1px solid color-mix(in srgb, var(--accent) 12%, var(--line));
   border-radius: 0.35rem;

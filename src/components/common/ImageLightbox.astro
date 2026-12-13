@@ -1,0 +1,185 @@
+---
+// 全站图片的点击放大预览：使用原生 <dialog>，自带置顶层与 Esc 关闭，不依赖第三方库。
+// 链接和按钮里的图片不参与，点击它们应当跳转或触发按钮。
+---
+
+<dialog data-lightbox aria-label="图片预览" class="m-0 h-dvh w-screen max-h-none max-w-none touch-none bg-transparent p-0 text-white open:flex open:flex-col open:items-center open:justify-center backdrop:bg-[#05050a]/90">
+  <img data-lightbox-image alt="" draggable="false" class="lightbox-image" />
+  <button data-lightbox-close type="button" aria-label="关闭预览" class="absolute right-4 top-4 grid size-10 place-items-center rounded-full bg-black/60 text-xl text-white transition-colors hover:bg-black/80">✕</button>
+  <p data-lightbox-hint class="pointer-events-none absolute inset-x-0 bottom-5 px-4 text-center text-xs leading-5 text-white"><span class="inline-block rounded-full bg-black/60 px-4 py-1.5 backdrop-blur-sm"></span></p>
+</dialog>
+
+<style>
+  .lightbox-image {
+    flex-shrink: 0;
+    width: auto;
+    height: auto;
+    max-width: 94vw;
+    max-height: 86vh;
+    object-fit: contain;
+    user-select: none;
+    -webkit-user-drag: none;
+    transition: width 0.22s ease, transform 0.22s ease;
+    cursor: zoom-in;
+  }
+  dialog[data-zoomed] .lightbox-image {
+    max-width: none;
+    max-height: none;
+    cursor: grab;
+  }
+  dialog.is-dragging .lightbox-image {
+    transition: none;
+    cursor: grabbing;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lightbox-image { transition: none; }
+  }
+</style>
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>('[data-lightbox]');
+  const image = dialog?.querySelector<HTMLImageElement>('[data-lightbox-image]') ?? null;
+  const closeButton = dialog?.querySelector<HTMLButtonElement>('[data-lightbox-close]') ?? null;
+  const hint = dialog?.querySelector<HTMLElement>('[data-lightbox-hint] > span') ?? null;
+
+  if (dialog && image && closeButton && hint) {
+    const ZOOMABLE_SELECTOR = 'img:not(a img):not(button img):not(dialog img)';
+    const HINT_FIT = '点击图片查看原始大小，放大后可拖动 · Esc 或点击空白处关闭';
+    const HINT_ZOOMED = '点击图片恢复适应窗口 · Esc 或点击空白处关闭';
+    const DRAG_THRESHOLD = 6;
+
+    let zoomed = false;
+    let x = 0;
+    let y = 0;
+    let baseX = 0;
+    let baseY = 0;
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let downTarget: EventTarget | null = null;
+
+    const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+
+    const applyPan = () => {
+      image.style.transform = `translate(${x}px, ${y}px)`;
+    };
+
+    // 放大后图片可能比窗口大，限制拖动范围，避免整张图被拖出屏幕
+    const limit = (nextX: number, nextY: number) => {
+      const halfX = Math.max((image.offsetWidth - window.innerWidth) / 2, 0);
+      const halfY = Math.max((image.offsetHeight - window.innerHeight) / 2, 0);
+      x = clamp(nextX, -halfX, halfX);
+      y = clamp(nextY, -halfY, halfY);
+      applyPan();
+    };
+
+    const resetZoom = () => {
+      zoomed = false;
+      x = 0;
+      y = 0;
+      image.style.width = '';
+      delete dialog.dataset.zoomed;
+      applyPan();
+      hint.textContent = HINT_FIT;
+    };
+
+    // 默认放大到图片的原始像素；小图则放大到适应窗口时的 2 倍
+    const toggleZoom = (clientX?: number, clientY?: number) => {
+      if (zoomed) {
+        resetZoom();
+        return;
+      }
+      const rect = image.getBoundingClientRect();
+      const natural = image.naturalWidth || rect.width * 2;
+      const width = natural > rect.width * 1.05 ? natural : rect.width * 2;
+
+      image.style.width = `${width}px`;
+      dialog.dataset.zoomed = 'zoomed';
+      zoomed = true;
+
+      // 让点击的位置在放大后仍停在鼠标下方，方便直接查看点中的那一块
+      if (clientX !== undefined && clientY !== undefined && rect.width > 0 && rect.height > 0) {
+        const height = image.offsetHeight;
+        x = clientX - ((clientX - rect.left) / rect.width) * width - (window.innerWidth - width) / 2;
+        y = clientY - ((clientY - rect.top) / rect.height) * height - (window.innerHeight - height) / 2;
+        limit(x, y);
+      } else {
+        limit(0, 0);
+      }
+      hint.textContent = HINT_ZOOMED;
+    };
+
+    const open = (source: HTMLImageElement) => {
+      image.src = source.currentSrc || source.src;
+      image.alt = source.alt;
+      resetZoom();
+      document.body.style.overflow = 'hidden';
+      dialog.showModal();
+    };
+
+    const stopDragging = () => {
+      dragging = false;
+      dialog.classList.remove('is-dragging');
+    };
+
+    // 用事件委托，之后动态插入页面的图片也能生效
+    document.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target.closest('img') : null;
+      if (target?.matches(ZOOMABLE_SELECTOR)) open(target);
+    });
+
+    for (const source of document.querySelectorAll<HTMLImageElement>(ZOOMABLE_SELECTOR)) {
+      source.tabIndex = 0;
+      source.setAttribute('role', 'button');
+      source.setAttribute('aria-label', source.alt ? `放大图片：${source.alt}` : '放大图片');
+      source.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open(source);
+        }
+      });
+    }
+
+    closeButton.addEventListener('click', () => dialog.close());
+
+    dialog.addEventListener('close', () => {
+      document.body.style.overflow = '';
+    });
+
+    dialog.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      downTarget = event.target;
+      if (downTarget === closeButton) return;
+      dragging = true;
+      moved = false;
+      startX = event.clientX;
+      startY = event.clientY;
+      baseX = x;
+      baseY = y;
+      dialog.setPointerCapture(event.pointerId);
+    });
+
+    dialog.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
+        moved = true;
+        dialog.classList.add('is-dragging');
+      }
+      if (moved && zoomed) limit(baseX + dx, baseY + dy);
+    });
+
+    dialog.addEventListener('pointerup', (event) => {
+      if (!dragging) return;
+      stopDragging();
+      // 按下和抬起之间几乎没有移动，才算点击
+      if (moved) return;
+      if (downTarget === image) toggleZoom(event.clientX, event.clientY);
+      else dialog.close();
+    });
+
+    dialog.addEventListener('pointercancel', stopDragging);
+  }
+</script>

@@ -2,6 +2,7 @@
 import Header from '../components/layout/Header.astro';
 import Footer from '../components/layout/Footer.astro';
 import SearchModal from '../components/common/SearchModal.astro';
+import ImageLightbox from '../components/common/ImageLightbox.astro';
 import { site } from '../data/site';
 import '../styles/global.css';
 
@@ -78,5 +79,6 @@ const jsonLd = structuredData ?? {
     </main>
     <Footer />
     <SearchModal />
+    <ImageLightbox />
   </body>
 </html>
